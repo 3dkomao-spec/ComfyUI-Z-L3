@@ -1,0 +1,35 @@
+ComfyUI-Z-L3
+NOTICE
+
+This product contains code derived from the following upstream work:
+
+  ComfyUI-StrataRing
+  Copyright 2026 Alexey Volkov
+  Licensed under the Apache License, Version 2.0
+
+The upstream copyright notice and license are retained in the LICENSE file.
+The complete text of the Apache License 2.0 is reproduced in LICENSE.
+
+Modifications and additions in ComfyUI-Z-L3 ("Z-L3") include, but are not
+limited to:
+
+  - Three-tier offload architecture (VRAM / pinned RAM / disk slab store)
+  - Model-named reusable cache with binding and refresh (cache_binding.py,
+    cache_routes.py, cache_views.py)
+  - Dynamic tier allocation and capacity-aware budgeting (tier_allocator.py,
+    h3_profiles.py, prefetch_policy.py)
+  - Sampling-boundary detection and last-sample identification
+  - H3 automatic VRAM tier planning and headroom scheduling
+  - Win32 pinned-memory handling (win32_pinned.py)
+  - RAM statistics and cooperative reclaim helpers (ram_stats.py)
+
+These Z-L3 additions are Copyright 2026 ComfyUI-Z-L3 contributors and are
+distributed under the Apache License, Version 2.0, consistent with the
+upstream license.
+
+Source files carrying derived upstream code are marked with an attribution
+comment at the top of the file: ring_streamer.py, nodes.py, tiered_streamer.py,
+and disk_streamer.py.
+
+This NOTICE is provided for attribution purposes only and does not modify the
+terms of the Apache License 2.0.
