@@ -1,4 +1,4 @@
-## V13.41.0 · 32 GB 系统内存
+## V13.42.0 · 32 GB 系统内存
 
 L3Offload 的 system_ram_mode 默认 auto。读取 ComfyUI 启动时的系统总内存，28–33 GiB（含边界）自动启用 32 GB RAM，其他容量保持 standard。缺失时尝试 psutil，无法识别时沿用标准策略。可手动选择 standard 或 32 GB RAM。使用 MiniMaxH3Model、50 块、受支持的 CUDA 显存档，开启 dynamic_alloc、capacity_auto、free_vram_after_sampling，ram_cache_gb 设 0。系统内存选项独立于显存档，不依赖当前可用内存。
 

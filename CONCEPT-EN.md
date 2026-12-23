@@ -1,6 +1,6 @@
 # ComfyUI-Z-L3 — How It Works and Where It Came From
 
-Built for **MiniMax H3 BF16**: stable loading of oversized models, a responsive system, and automatic, optimized tier allocation. Applies to V13.41.0. For version details see [CHANGES.md](CHANGES.md).
+Built for **MiniMax H3 BF16**: stable loading of oversized models, a responsive system, and automatic, optimized tier allocation. Applies to V13.42.0. For version details see [CHANGES.md](CHANGES.md).
 
 ## Origin
 

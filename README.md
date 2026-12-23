@@ -1,4 +1,4 @@
-# ComfyUI-Z-L3 V13.41.0
+# ComfyUI-Z-L3 V13.42.0
 
 **Built for MiniMax H3 BF16** — stable loading of oversized models, a responsive system, and automatic, optimized tier allocation.
 
@@ -213,6 +213,10 @@ Disk cache views: cache reuse opens the file read-only; LoRA key discovery uses 
 - 支持 `comfy.patcher_extension.CallbacksMP` 的 ComfyUI（v0.48.1+）；CUDA GPU 用于锁页 DMA（失败时回退普通内存，结果正确但稍慢）；Windows / Linux。
 
 **Windows pinned-buffer release** — `win32_pinned.py` allocates L2/L3 host slabs with `VirtualAlloc` and registers them with CUDA. The address is released by a tensor finalizer only after no tensor references it. Set `L3_WIN32_VIRTUALALLOC=0` to fall back to PyTorch's pinned allocator.
+
+**Global cleanup / 全局清理** — ComfyUI's "Free model and cache" (`free_memory` / `unload_models`) unloads models through `ModelPatcher.detach()`. On `ON_DETACH`, Z-L3 releases both L1 VRAM and the pinned L2 host slabs, so system RAM is returned together with VRAM; the on-disk `.bin` cache remains reusable. Set `L3_KEEP_L2_ON_CLEANUP=1` to opt out and keep L2 warm across model unloads. Normal sampling and decode do not trigger this release.
+
+**全局清理** — ComfyUI 右键菜单的「清理显存占用 / Free model and cache」通过 `ModelPatcher.detach()` 卸载模型。Z-L3 在 `ON_DETACH` 时同时释放 L1 显存与 L2 锁页主机内存，系统内存会随显存一起归还；磁盘 `.bin` 缓存仍可复用。如需在卸载模型后保留 L2 热缓存，可设置环境变量 `L3_KEEP_L2_ON_CLEANUP=1`。正常采样与解码不触发此释放。
 
 ---
 

@@ -547,6 +547,29 @@ def _trim_idle_l2(ring, available, device=None, profile=None, system_ram_mode="s
                 "(target %d GiB free RAM)", available / 2**30, len(keys), kept, target_gib)
 
 
+def _free_l2_on_detach(ring) -> int:
+    """Release pinned L2 host slabs when ComfyUI detaches/unloads the model.
+
+    ComfyUI's "Free model and cache" (free_memory / unload_models) unloads all
+    models via ``ModelPatcher.detach()`` -> ``CallbacksMP.ON_DETACH``. By default
+    L3 keeps its L2 pinned host slabs warm across runs, so ComfyUI's global
+    cleanup frees VRAM but does not return L2 RAM to the OS. Set
+    ``L3_KEEP_L2_ON_CLEANUP=1`` to opt out and retain the warm-cache behavior.
+    """
+    if os.environ.get("L3_KEEP_L2_ON_CLEANUP", "0").strip().lower() in ("1", "true", "yes"):
+        return 0
+    store = getattr(ring, "_tiered_store", None)
+    if store is None or not hasattr(store, "configure_cache_indices"):
+        return 0
+    before = len(getattr(store, "_cache", ()))
+    if before == 0:
+        return 0
+    store.configure_cache_indices([])
+    logger.info("[L3] detach: released %d L2 pinned slabs (%.2f GiB)",
+                before, before * getattr(ring, "slab_bytes", 0) / 2**30)
+    return before
+
+
 def _settle_vram(patcher, dev, log_stats):
     """Drain asynchronous work after the handoff, before the first L1 decision."""
     if getattr(dev, "type", None) != "cuda":
@@ -1345,6 +1368,7 @@ class L3Offload:
                 ring._l3_status_callback = None
                 ring.set_layer_patches(None, {})
                 ring.release_gpu()
+                _free_l2_on_detach(ring)
 
             _publish()
 

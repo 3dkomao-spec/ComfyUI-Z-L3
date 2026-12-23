@@ -1,6 +1,6 @@
 # ComfyUI-Z-L3 Usage Guide
 
-Built for **MiniMax H3 BF16**: stable loading, a responsive system, and automatic optimized allocation. Applies to V13.41.0. For principles see [Concept (EN)](CONCEPT-EN.md); for full parameters see [README](README.md).
+Built for **MiniMax H3 BF16**: stable loading, a responsive system, and automatic optimized allocation. Applies to V13.42.0. For principles see [Concept (EN)](CONCEPT-EN.md); for full parameters see [README](README.md).
 
 ## 1. Installation
 
@@ -83,3 +83,4 @@ For RAM diagnostics search `[L3][RAM]` and compare before planning, before L2 al
 - In-place writes to a mapped view do not update the cache file; release old weight views before rebuilding.
 - On Windows, many retained mapped views consume commit charge — release old state dictionaries before rebuilding.
 - Logged plans are not runtime guarantees; some 12G and 32 GB conclusions lack full real-machine evidence.
+- ComfyUI's "Free model and cache" releases both L1 VRAM and pinned L2 host RAM; the on-disk cache stays reusable. Set `L3_KEEP_L2_ON_CLEANUP=1` to keep L2 warm across model unloads.

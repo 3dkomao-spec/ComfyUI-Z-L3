@@ -1,6 +1,6 @@
 # ComfyUI-Z-L3 使用说明
 
-专为 **BF16 版 MiniMax H3** 打造：稳定加载、系统流畅、自动优化调配。适用 V13.41.0。原理见 [概念文档](CONCEPT-ZH.md)，完整参数见 [README](README.md)。
+专为 **BF16 版 MiniMax H3** 打造：稳定加载、系统流畅、自动优化调配。适用 V13.42.0。原理见 [概念文档](CONCEPT-ZH.md)，完整参数见 [README](README.md)。
 
 ## 1. 安装
 
@@ -83,3 +83,4 @@ DMA=1.2ms vs compute=95ms | hidden=98.7%
 - 修改内存映射视图不会写回缓存文件；重建前应释放旧的权重视图。
 - 在 Windows 上同时保留大量映射视图会占用较多系统提交内存，重建缓存前先释放旧的状态字典。
 - 日志中的规划结果不等于运行保证；12G 与 32 GB 档的部分结论尚无完整的实机验证。
+- ComfyUI 右键「清理显存占用 / Free model and cache」时，L1 显存与 L2 锁页内存会一起释放，磁盘缓存仍可复用；设置 `L3_KEEP_L2_ON_CLEANUP=1` 可保留 L2 热缓存。
