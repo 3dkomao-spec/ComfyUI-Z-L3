@@ -1,6 +1,6 @@
 # ComfyUI-Z-L3 使用说明
 
-专为 **BF16 版 MiniMax H3** 打造：稳定加载、系统流畅、自动优化调配。适用 V13.42.0。原理见 [概念文档](CONCEPT-ZH.md)，完整参数见 [README](README.md)。
+专为 **BF16 版 MiniMax H3** 打造：稳定加载、系统流畅、自动优化调配。适用 V14.0.0。原理见 [概念文档](CONCEPT-ZH.md)，完整参数见 [README](README.md)。
 
 ## 1. 安装
 

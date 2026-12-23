@@ -548,13 +548,14 @@ def _trim_idle_l2(ring, available, device=None, profile=None, system_ram_mode="s
 
 
 def _free_l2_on_detach(ring) -> int:
-    """Release pinned L2 host slabs when ComfyUI detaches/unloads the model.
+    """Release pinned L2 host slabs and the L3 streaming pool on model detach.
 
     ComfyUI's "Free model and cache" (free_memory / unload_models) unloads all
-    models via ``ModelPatcher.detach()`` -> ``CallbacksMP.ON_DETACH``. By default
-    L3 keeps its L2 pinned host slabs warm across runs, so ComfyUI's global
-    cleanup frees VRAM but does not return L2 RAM to the OS. Set
-    ``L3_KEEP_L2_ON_CLEANUP=1`` to opt out and retain the warm-cache behavior.
+    models via ``ModelPatcher.detach()`` -> ``CallbacksMP.ON_DETACH``. The ring
+    releases its VRAM slabs in ``release_gpu()``; this clears the remaining L2
+    cache slabs AND the L3 disk-streaming pool, so all pinned host memory goes
+    back to the OS at cleanup time. ``L3_KEEP_L2_ON_CLEANUP=1`` opts out and
+    retains the warm L2 cache (the L3 pool is kept as well).
     """
     if os.environ.get("L3_KEEP_L2_ON_CLEANUP", "0").strip().lower() in ("1", "true", "yes"):
         return 0
@@ -562,12 +563,21 @@ def _free_l2_on_detach(ring) -> int:
     if store is None or not hasattr(store, "configure_cache_indices"):
         return 0
     before = len(getattr(store, "_cache", ()))
-    if before == 0:
-        return 0
-    store.configure_cache_indices([])
-    logger.info("[L3] detach: released %d L2 pinned slabs (%.2f GiB)",
-                before, before * getattr(ring, "slab_bytes", 0) / 2**30)
-    return before
+    pool_before = len(getattr(store, "_buffers", ()))
+    release_host = getattr(store, "release_host_memory", None)
+    if callable(release_host):
+        release_host()
+    else:
+        if before:
+            store.configure_cache_indices([])
+        release_pool = getattr(store, "release_host_pool", None)
+        if callable(release_pool):
+            release_pool()
+    released = before + pool_before
+    if released:
+        logger.info("[L3] detach: released %d L2 + %d L3-pool pinned slabs (%.2f GiB)",
+                    before, pool_before, released * getattr(ring, "slab_bytes", 0) / 2**30)
+    return released
 
 
 def _settle_vram(patcher, dev, log_stats):
@@ -703,6 +713,55 @@ def _block_counts(rings):
         l1 += len(resident)
         l2 += len(set(ring._tiered_store._cache) - resident)
     return dict(l1=l1, l2=l2, l3=max(0, total - l1 - l2), total=total)
+
+
+def _merge_ring_patch_dicts(inherited, late):
+    """Append `late` patch items onto `inherited`, de-duplicating shared tuples."""
+    merged = {k: list(v) for k, v in inherited.items()}
+    for k, plist in late.items():
+        current = merged.setdefault(k, [])
+        seen = {id(item) for item in current}
+        for item in plist:
+            if id(item) not in seen:
+                current.append(item)
+                seen.add(id(item))
+    return merged
+
+
+def _collect_ring_patches(patcher, ring_attrs, base_patches, patch_sets):
+    """Resolve block patches for one patcher in isolation.
+
+    Works for any number (3-5+) of stacked LoRAs and for multi-branch graphs:
+    * each downstream patcher identity (``patches_uuid``) caches its own set;
+    * patches are popped from ``patcher.patches`` once, so reusing a cached
+      patcher never re-applies them;
+    * if a parent patcher was already processed (its patches were popped) and
+      a child LoRA is cloned from it later, the parent's set is inherited via
+      ``patcher.parent`` and merged with the child's own new patches. Shared
+      items copied by ``ModelPatcher.clone`` are de-duplicated by identity so
+      a chain never double-applies a LoRA.
+    """
+    key = getattr(patcher, "patches_uuid", None)
+    if key is None:
+        key = id(patcher)
+    late = _extract_ring_patches(patcher, ring_attrs)
+    if key in patch_sets:
+        if late:
+            patch_sets[key] = _merge_ring_patch_dicts(patch_sets[key], late)
+        return key, patch_sets[key]
+    inherited = base_patches
+    parent = getattr(patcher, "parent", None)
+    visited: set[int] = set()
+    while parent is not None and id(parent) not in visited:
+        visited.add(id(parent))
+        parent_key = getattr(parent, "patches_uuid", None)
+        if parent_key in patch_sets:
+            inherited = patch_sets[parent_key]
+            break
+        parent = getattr(parent, "parent", None)
+    active = _merge_ring_patch_dicts(inherited, late)
+    patch_sets[key] = active
+    return key, active
 
 
 class L3Offload:
@@ -1060,6 +1119,9 @@ class L3Offload:
         for k, plist in _extract_ring_patches(m, ring_attrs).items():
             saved_patches[k] = list(saved_patches.get(k, [])) + list(plist)
         m.model_options["_strata_ring_patches"] = saved_patches
+        base_patches = saved_patches
+        # Per-patcher-identity patch sets; never merge patches across LoRA branches.
+        patch_sets: dict[Any, dict[str, list]] = {m.patches_uuid: saved_patches}
 
         h3_auto = bool(dynamic_alloc and capacity_auto and ram_cache_gb == 0
                        and type(dm).__name__ == "MiniMaxH3Model")
@@ -1104,11 +1166,10 @@ class L3Offload:
                 if getattr(ring, "_l3_binding", None) != bindings[key]:
                     raise RuntimeError("[L3] Another node changed this model cache. Re-execute L3Offload or load independent models.")
             dev = device if (device is not None and device.type == "cuda") else load_device
-            late = _extract_ring_patches(patcher, ring_attrs)
-            if late:
-                for k, plist in late.items():
-                    saved_patches[k] = list(saved_patches.get(k, [])) + list(plist)
-                state["patch_uuid"] = (patcher.patches_uuid, len(saved_patches))
+            patch_key, active_patches = _collect_ring_patches(
+                patcher, ring_attrs, base_patches, patch_sets)
+            patch_sig = (patch_key, len(active_patches))
+            state["patch_uuid"] = patch_sig
 
             dm_name_l = type(dm).__name__.lower()
             effective_headroom = _auto_plan_vram(
@@ -1267,12 +1328,12 @@ class L3Offload:
                 except Exception:
                     pass
 
-                if ring._active_patch_fingerprint != state["patch_uuid"] or ring._resident_patched_fingerprint != state["patch_uuid"]:
+                if ring._active_patch_fingerprint != patch_sig or ring._resident_patched_fingerprint != patch_sig:
                     compiled = _compile_layer_patch_fns(
-                        attr, ring, saved_patches, dev,
+                        attr, ring, active_patches, dev,
                         max_gpu_lora_mb=profile.resident_lora_mb if profile else 512.0
-                    ) if saved_patches else {}
-                    ring.set_layer_patches(state["patch_uuid"], compiled)
+                    ) if active_patches else {}
+                    ring.set_layer_patches(patch_sig, compiled)
 
         def _on_load(patcher: Any, device_to: Any, *args: Any, **kwargs: Any) -> None:
             dev = device_to if isinstance(device_to, torch.device) and device_to.type == "cuda" else load_device

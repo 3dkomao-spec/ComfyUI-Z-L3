@@ -1,6 +1,6 @@
 # ComfyUI-Z-L3 Usage Guide
 
-Built for **MiniMax H3 BF16**: stable loading, a responsive system, and automatic optimized allocation. Applies to V13.42.0. For principles see [Concept (EN)](CONCEPT-EN.md); for full parameters see [README](README.md).
+Built for **MiniMax H3 BF16**: stable loading, a responsive system, and automatic optimized allocation. Applies to V14.0.0. For principles see [Concept (EN)](CONCEPT-EN.md); for full parameters see [README](README.md).
 
 ## 1. Installation
 

@@ -1,4 +1,4 @@
-# ComfyUI-Z-L3 V13.42.0
+# ComfyUI-Z-L3 V14.0.0（正式重大修复版）
 
 **Built for MiniMax H3 BF16** — stable loading of oversized models, a responsive system, and automatic, optimized tier allocation.
 

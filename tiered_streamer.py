@@ -163,26 +163,14 @@ class TieredSlabs:
 
         # L3 rotating buffers for disk spill (only used when RAM cache misses).
         self._n_spill = self._n_layers - self._n_cached
-        pool_n = self._n_buffers if self._n_spill else 0
         self._buffers: list[torch.Tensor] = []
-        for _ in range(pool_n):
-            buf = self._alloc_slab()
-            if buf is None:
-                # Need at least one buffer to stream from disk. If none can be
-                # allocated we still keep going with an empty pool and report
-                # it, instead of crashing the model.
-                break
-            self._buffers.append(buf)
-        if self._n_spill and not self._buffers:
-            logger.warning(
-                "[L3] could not allocate any host slab for disk streaming on "
-                "this machine; disk tier will be unavailable.",
-            )
+        self._host_fences: dict[int, Any] = {}
+        self._pool_warned = False
+        self._pool_ready = False
+        self._free_bufs: list[int] = []
+        self._in_flight: list[int] = []
+        self._alloc_pool()
 
-        self._host_fences = {id(buf): None for buf in self._buffers}
-        self._free_bufs = list(range(len(self._buffers)))
-        self._in_flight = []
-        self._rr = 0
         self._disk_reads = 0
         self._disk_bytes = 0
         self._ram_hits = 0
@@ -276,6 +264,71 @@ class TieredSlabs:
                 owner.release()
             except Exception:
                 pass
+
+    def _alloc_pool(self) -> None:
+        """Allocate the pinned L3 streaming pool (best effort, may stay empty)."""
+        self._buffers = []
+        pool_n = self._n_buffers if self._n_spill else 0
+        for _ in range(pool_n):
+            buf = self._alloc_slab()
+            if buf is None:
+                # Need at least one buffer to stream from disk. If none can be
+                # allocated we still keep going with an empty pool and report
+                # it, instead of crashing the model.
+                break
+            self._buffers.append(buf)
+        if self._n_spill and pool_n and not self._buffers and not self._pool_warned:
+            self._pool_warned = True
+            logger.warning(
+                "[L3] could not allocate any host slab for disk streaming on "
+                "this machine; disk tier will be unavailable.",
+            )
+        self._host_fences = {id(buf): None for buf in self._buffers}
+        self._free_bufs = list(range(len(self._buffers)))
+        self._in_flight = []
+        self._rr = 0
+        self._pool_ready = True
+
+    def _ensure_pool(self) -> None:
+        if not self._pool_ready:
+            self._alloc_pool()
+
+    def release_host_pool(self) -> int:
+        """Release pinned L3 streaming buffers while keeping the disk file open.
+
+        Called from ComfyUI's global cleanup (ON_DETACH) together with the L2
+        cache eviction, so every pinned host slab (L2 + L3 pool) returns to the
+        OS at cleanup time instead of waiting for the store to be collected.
+        The pool is rebuilt lazily if the same store is used again.
+        """
+        self.clear_prefetch()
+        for event in self._host_fences.values():
+            if event is not None:
+                try:
+                    event.synchronize()
+                except Exception:
+                    pass
+        released = len(self._buffers)
+        for buf in self._buffers:
+            self._free_slab(buf)
+        self._buffers = []
+        self._host_fences = {}
+        self._free_bufs = []
+        self._in_flight = []
+        self._rr = 0
+        self._pool_ready = False
+        return released
+
+    def release_host_memory(self) -> int:
+        """Release every pinned host slab: the L2 cache and the L3 pool.
+
+        The disk file stays open so the store remains reusable; the L3 pool is
+        rebuilt lazily on the next disk-backed block access.
+        """
+        cached = len(self._cache)
+        if cached:
+            self.configure_cache_indices([])
+        return cached + self.release_host_pool()
 
     def clear_prefetch(self) -> None:
         """Drop pending L3 read-ahead tasks before re-planning the cache."""
@@ -377,6 +430,8 @@ class TieredSlabs:
         # If no host slab could be allocated at all, fall back to a private
         # mmap view (zero-copy, pageable). Correctness is preserved; only the
         # DMA overlap is lost. This keeps ANY model runnable on ANY machine.
+        # The pool may have been released by cleanup and is rebuilt here.
+        self._ensure_pool()
         if not self._buffers:
             self._disk_reads += 1
             self._disk_bytes += self._slab_bytes
@@ -456,6 +511,7 @@ class TieredSlabs:
         self.cache_views = None
         self._cache = {}
         self._buffers = []
+        self._pool_ready = False
 
     @property
     def pinned(self) -> bool:

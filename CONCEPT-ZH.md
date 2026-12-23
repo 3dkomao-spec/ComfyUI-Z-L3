@@ -1,6 +1,6 @@
 # ComfyUI-Z-L3 工作原理与由来
 
-专为 **BF16 版 MiniMax H3** 打造：稳定加载超显存模型，保持系统流畅，自动优化调配机制。适用 V13.42.0。更多版本细节见 [CHANGES.md](CHANGES.md)。
+专为 **BF16 版 MiniMax H3** 打造：稳定加载超显存模型，保持系统流畅，自动优化调配机制。适用 V14.0.0。更多版本细节见 [CHANGES.md](CHANGES.md)。
 
 ## 由来
 
